@@ -1,0 +1,8 @@
+{
+  "name": "Remix Estúdio Programa Certo",
+  "description": "Editor de Código Completo:\nNavegação por abas de arquivos e explorador de diretórios.\nCriação, renomeação, exclusão rápida e limpeza instantânea do código do arquivo.\nFormatador automático de código e atalhos para cópia rápida.\nExecução em Tempo Real (Live Stage):\nPreview imediato do resultado da aplicação ao digitar.\nAlternância de telas responsivas (Desktop, Tablet e Mobile).\nConsole de erros e mensagens integrado para depuração.\nGaleria \u0026 Projetos (Showcase):\nEspaço Explorar com modelos práticos e projetos de referência prontos para testar.\nCriação de novos projetos em branco com um clique no botão centralizado.\nAba Projetos dedicada para salvar, organizar e reabrir seus códigos locais.\nAutenticação \u0026 Modo Convidado Simplificado:\nModal de login direto e opção Entrar como Convidado.\nIndicador claro de salvamento no modo visitante.\nBiblioteca de Mídias e Compartilhamento:\nGerenciamento e upload de arquivos de imagem/mídia para integrar nos projetos.\nFerramenta para exportação e compartilhamento do projeto.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
