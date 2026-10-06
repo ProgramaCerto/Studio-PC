@@ -1,29 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { Info, X, Save, Calendar, FileCode, Check, Copy, Hash } from 'lucide-react';
+import { Info, X, Calendar, FileCode, Check, Copy, Hash } from 'lucide-react';
 import { Project } from '../types';
 
 interface ProjectInfoModalProps {
   isOpen: boolean;
   project: Project | null;
   onClose: () => void;
-  onSave: (projectId: string, newTitle: string, newDescription: string) => void;
 }
 
 export const ProjectInfoModal: React.FC<ProjectInfoModalProps> = ({
   isOpen,
   project,
   onClose,
-  onSave,
 }) => {
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [isSaved, setIsSaved] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
 
   useEffect(() => {
     if (project) {
-      setTitle(project.title || '');
-      setDescription(project.description || '');
       setCopiedId(false);
     }
   }, [project]);
@@ -34,18 +27,6 @@ export const ProjectInfoModal: React.FC<ProjectInfoModalProps> = ({
     navigator.clipboard.writeText(project.id);
     setCopiedId(true);
     setTimeout(() => setCopiedId(false), 2000);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanTitle = title.trim() || 'Projeto Sem Nome';
-    const cleanDesc = description.trim();
-    onSave(project.id, cleanTitle, cleanDesc);
-    setIsSaved(true);
-    setTimeout(() => {
-      setIsSaved(false);
-      onClose();
-    }, 1000);
   };
 
   return (
@@ -67,7 +48,7 @@ export const ProjectInfoModal: React.FC<ProjectInfoModalProps> = ({
           </div>
           <div>
             <h2 className="text-lg font-extrabold text-slate-100">Informações do Projeto</h2>
-            <p className="text-xs text-slate-400">Visualize e edite os dados do projeto</p>
+            <p className="text-xs text-slate-400">Detalhes e identificação do projeto</p>
           </div>
         </div>
 
@@ -107,8 +88,8 @@ export const ProjectInfoModal: React.FC<ProjectInfoModalProps> = ({
           <div className="flex items-center gap-2 text-slate-400">
             <Calendar className="w-4 h-4 text-sky-400 shrink-0" />
             <div>
-              <span className="block text-[10px] text-slate-500 uppercase font-bold">Criado Em</span>
-              <span className="font-semibold text-slate-200">{project.createdAt || project.updatedAt}</span>
+              <span className="block text-[10px] text-slate-500 uppercase font-bold">Atualizado Em</span>
+              <span className="font-semibold text-slate-200">{project.updatedAt || project.createdAt}</span>
             </div>
           </div>
           <div className="flex items-center gap-2 text-slate-400">
@@ -120,55 +101,44 @@ export const ProjectInfoModal: React.FC<ProjectInfoModalProps> = ({
           </div>
         </div>
 
-        {/* Form to Edit Name and Description */}
-        <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Fixed Project Name & Description */}
+        <div className="space-y-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-300">
-              Nome do Projeto <span className="text-sky-400">*</span>
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
+                Nome do Projeto
+              </label>
+              <span className="text-[10px] font-bold text-slate-500 uppercase bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
+                Fixo
+              </span>
+            </div>
+            <div className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-sm font-bold text-slate-100 select-all">
+              {project.title || 'Projeto Sem Nome'}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
+              Descrição do Projeto
             </label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-500 outline-none transition-all"
-            />
+            <div className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-300 leading-relaxed min-h-[80px] whitespace-pre-wrap">
+              {project.description || 'Sem descrição cadastrada.'}
+            </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-300">Descrição do Projeto</label>
-            <textarea
-              rows={4}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Sem descrição cadastrada."
-              className="w-full bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-500 outline-none transition-all resize-none"
-            />
-          </div>
-
-          <div className="pt-2 flex items-center justify-end gap-2">
+          <div className="pt-2 flex items-center justify-end">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-xl transition-all"
+              className="w-full bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs py-3 rounded-xl border border-slate-700 transition-all active:scale-95"
             >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              className={`px-5 py-2.5 font-bold text-xs rounded-xl shadow-lg flex items-center gap-1.5 active:scale-95 transition-all ${
-                isSaved
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-sky-500 hover:bg-sky-400 text-slate-950'
-              }`}
-            >
-              {isSaved ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-              <span>{isSaved ? 'Alterações Salvas!' : 'Salvar Alterações'}</span>
+              Fechar
             </button>
           </div>
-        </form>
+        </div>
 
       </div>
     </div>
   );
 };
+

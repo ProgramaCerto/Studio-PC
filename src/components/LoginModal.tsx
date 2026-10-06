@@ -39,6 +39,7 @@ function generateUUID(): string {
 export interface UserProfile {
   id?: string;
   name: string;
+  username?: string;
   email: string;
   avatarUrl?: string;
   isLoggedIn: boolean;
@@ -367,6 +368,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         const user: UserProfile = {
           id: insertedUser?.id || newUserId,
           name: insertedUser?.nome || name.trim(),
+          username: insertedUser?.nome_do_usuario || cleanUsername,
           email: insertedUser?.email || cleanEmail,
           avatarUrl: `https://api.dicebear.com/7.x/bottts/svg?seed=${cleanUsername}`,
           isLoggedIn: true,
@@ -413,6 +415,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         const user: UserProfile = {
           id: foundUser.id,
           name: foundUser.nome || foundUser.nome_do_usuario || 'Usuário',
+          username: userHandle,
           email: foundUser.email || '',
           avatarUrl: `https://api.dicebear.com/7.x/bottts/svg?seed=${userHandle}`,
           isLoggedIn: true,
@@ -444,6 +447,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     const guestUser: UserProfile = {
       id: 'guest-' + Date.now(),
       name: 'Visitante',
+      username: 'convidado',
       email: 'visitante@programacerto.com',
       avatarUrl: `https://api.dicebear.com/7.x/bottts/svg?seed=guest`,
       isLoggedIn: true,

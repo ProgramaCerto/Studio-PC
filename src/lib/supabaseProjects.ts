@@ -1,6 +1,71 @@
 import { supabase } from './supabase';
-import { Project, CodeFile, FileLanguage } from '../types';
+import { Project, CodeFile, FileLanguage, ProjectFolder } from '../types';
 import { ensure10DigitId } from './idGenerator';
+
+/**
+ * Busca pastas vinculadas a um projeto no Supabase (suporta tabela 'pastas' ou 'pasta_do_projeto' com id_projeto / id_do_projeto e nome_pasta)
+ */
+async function fetchProjectFoldersFromSupabase(projectId: string): Promise<ProjectFolder[]> {
+  try {
+    const { data, error } = await supabase
+      .from('pastas')
+      .select('*')
+      .eq('id_projeto', projectId);
+
+    if (!error && data && data.length > 0) {
+      return data.map((row: any) => ({
+        id: String(row.id),
+        projectId: String(row.id_projeto || row.id_do_projeto || projectId),
+        name: String(row.nome_pasta || row.nome_da_pasta || 'pasta'),
+        createdAt: row.criado_em || new Date().toISOString(),
+      }));
+    }
+
+    const { data: altData, error: altError } = await supabase
+      .from('pastas')
+      .select('*')
+      .eq('id_do_projeto', projectId);
+
+    if (!altError && altData && altData.length > 0) {
+      return altData.map((row: any) => ({
+        id: String(row.id),
+        projectId: String(row.id_do_projeto || row.id_projeto || projectId),
+        name: String(row.nome_pasta || row.nome_da_pasta || 'pasta'),
+        createdAt: row.criado_em || new Date().toISOString(),
+      }));
+    }
+  } catch {
+    // Tabela de pastas ainda não criada no Supabase; ignora silenciosamente
+  }
+  return [];
+}
+
+/**
+ * Extrai pastas implícitas dos caminhos dos arquivos (ex: "componentes/header.js" -> pasta "componentes")
+ */
+function mergeFoldersWithFilePaths(explicitFolders: ProjectFolder[], files: CodeFile[], projectId: string): ProjectFolder[] {
+  const folderMap = new Map<string, ProjectFolder>();
+  for (const folder of explicitFolders) {
+    const cleanName = folder.name.replace(/^\/+|\/+$/g, '').trim();
+    if (cleanName) {
+      folderMap.set(cleanName.toLowerCase(), { ...folder, name: cleanName });
+    }
+  }
+  for (const file of files) {
+    if (file.name.includes('/')) {
+      const folderName = file.name.split('/')[0].trim();
+      if (folderName && !folderMap.has(folderName.toLowerCase())) {
+        folderMap.set(folderName.toLowerCase(), {
+          id: 'folder-' + folderName.toLowerCase(),
+          projectId,
+          name: folderName,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+  }
+  return Array.from(folderMap.values());
+}
 
 /**
  * Busca os projetos do usuário logado no Supabase
@@ -36,6 +101,9 @@ export async function fetchUserProjectsFromSupabase(userId: string): Promise<Pro
           content: f.conteudo_do_codigo || '',
         }));
 
+        const dbFolders = await fetchProjectFoldersFromSupabase(String(p.id));
+        const folders = mergeFoldersWithFilePaths(dbFolders, files, projId);
+
         const statusStr = p.status ? String(p.status).toLowerCase() : 'privado';
         const isProjectPublic = statusStr === 'público' || statusStr === 'publico' || statusStr === 'public';
 
@@ -50,6 +118,7 @@ export async function fetchUserProjectsFromSupabase(userId: string): Promise<Pro
           tags: ['Web'],
           likes: 0,
           views: 0,
+          folders,
           files: files.length > 0 ? files : [
             {
               id: 'f-index',
@@ -70,7 +139,7 @@ export async function fetchUserProjectsFromSupabase(userId: string): Promise<Pro
 }
 
 /**
- * Salva ou atualiza um projeto e seus arquivos no Supabase
+ * Salva ou atualiza um projeto, suas pastas e seus arquivos no Supabase
  * 'id' em projetos é TEXT contendo o ID numérico de 10 dígitos.
  */
 export async function saveProjectToSupabase(userId: string, project: Project): Promise<string | undefined> {
@@ -96,6 +165,21 @@ export async function saveProjectToSupabase(userId: string, project: Project): P
     if (upsertErr) {
       console.error('Erro ao salvar projeto no Supabase:', upsertErr.message);
       return undefined;
+    }
+
+    // Sincroniza pastas na tabela 'pastas' (id, id_projeto, nome_pasta, criado_em) caso a tabela exista
+    try {
+      await supabase.from('pastas').delete().eq('id_projeto', proj10DigitId);
+      if (project.folders && project.folders.length > 0) {
+        const folderPayloads = project.folders.map((folder) => ({
+          id_projeto: proj10DigitId,
+          nome_pasta: folder.name,
+          criado_em: folder.createdAt || new Date().toISOString(),
+        }));
+        await supabase.from('pastas').insert(folderPayloads);
+      }
+    } catch {
+      // Ignora silenciosamente se a tabela 'pastas' ainda não existir no banco
     }
 
     // Remove arquivos antigos vinculados ao id_do_projeto
@@ -151,7 +235,7 @@ export async function deleteProjectFromSupabase(userId: string, projectId: strin
 }
 
 /**
- * Busca todos os projetos públicos do Supabase para a aba Explorar
+ * Busca todos os projetos públicos do Supabase
  */
 export async function fetchAllPublicProjectsFromSupabase(): Promise<Project[]> {
   try {
@@ -182,6 +266,9 @@ export async function fetchAllPublicProjectsFromSupabase(): Promise<Project[]> {
           content: f.conteudo_do_codigo || '',
         }));
 
+        const dbFolders = await fetchProjectFoldersFromSupabase(String(p.id));
+        const folders = mergeFoldersWithFilePaths(dbFolders, files, projId);
+
         return {
           id: projId,
           title: p.nome_do_projeto,
@@ -193,6 +280,7 @@ export async function fetchAllPublicProjectsFromSupabase(): Promise<Project[]> {
           tags: ['Web'],
           likes: 0,
           views: 0,
+          folders,
           files: files.length > 0 ? files : [],
         };
       })
@@ -206,7 +294,7 @@ export async function fetchAllPublicProjectsFromSupabase(): Promise<Project[]> {
 }
 
 /**
- * Busca um projeto específico pelo ID de 10 dígitos no Supabase
+ * Busca um projeto específico pelo ID de 10 dígitos no Supabase (incluindo dados do dono na tabela 'usuario')
  */
 export async function fetchProjectByIdFromSupabase(projectId: string): Promise<Project | null> {
   if (!projectId) return null;
@@ -222,6 +310,28 @@ export async function fetchProjectByIdFromSupabase(projectId: string): Promise<P
       return null;
     }
 
+    let ownerName = 'Usuário';
+    let ownerUsername = 'usuario';
+    let ownerEmail = '';
+
+    if (proj.id_do_usuario) {
+      try {
+        const { data: userRow } = await supabase
+          .from('usuario')
+          .select('id, nome_completo, nome_do_usuario, email')
+          .eq('id', proj.id_do_usuario)
+          .maybeSingle();
+
+        if (userRow) {
+          ownerName = userRow.nome_completo || userRow.nome_do_usuario || 'Usuário';
+          ownerUsername = userRow.nome_do_usuario || 'usuario';
+          ownerEmail = userRow.email || '';
+        }
+      } catch {
+        // Ignora caso não consiga consultar a tabela usuario
+      }
+    }
+
     const { data: fileRows } = await supabase
       .from('arquivo_do_projeto')
       .select('*')
@@ -234,6 +344,9 @@ export async function fetchProjectByIdFromSupabase(projectId: string): Promise<P
       content: f.conteudo_do_codigo || '',
     }));
 
+    const dbFolders = await fetchProjectFoldersFromSupabase(String(proj.id));
+    const folders = mergeFoldersWithFilePaths(dbFolders, files, targetId);
+
     const statusStr = proj.status ? String(proj.status).toLowerCase() : 'privado';
     const isProjectPublic = statusStr === 'público' || statusStr === 'publico' || statusStr === 'public';
 
@@ -241,13 +354,18 @@ export async function fetchProjectByIdFromSupabase(projectId: string): Promise<P
       id: targetId,
       title: proj.nome_do_projeto,
       description: proj.descricao || '',
-      author: 'Comunidade',
+      author: ownerName,
+      ownerId: proj.id_do_usuario ? String(proj.id_do_usuario) : undefined,
+      ownerName,
+      ownerUsername,
+      ownerEmail,
       createdAt: proj.criado_em ? new Date(proj.criado_em).toLocaleDateString('pt-BR') : new Date().toLocaleDateString('pt-BR'),
       updatedAt: proj.criado_em ? new Date(proj.criado_em).toLocaleDateString('pt-BR') : new Date().toLocaleDateString('pt-BR'),
       isPublic: isProjectPublic,
       tags: ['Web'],
       likes: 0,
       views: 0,
+      folders,
       files: files.length > 0 ? files : [],
     };
   } catch (err) {
@@ -255,5 +373,6 @@ export async function fetchProjectByIdFromSupabase(projectId: string): Promise<P
     return null;
   }
 }
+
 
 

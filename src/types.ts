@@ -44,6 +44,20 @@ export interface TabelaArquivoDoProjeto {
   conteudo_do_codigo: string;
 }
 
+export interface TabelaPastaDoProjeto {
+  id: string;
+  id_projeto: string;
+  nome_pasta: string;
+  criado_em: string;
+}
+
+export interface ProjectFolder {
+  id: string;
+  projectId?: string;
+  name: string;
+  createdAt?: string;
+}
+
 export interface CodeFile {
   id: string;
   name: string;
@@ -67,9 +81,14 @@ export interface Project {
   title: string;
   description: string;
   author: string;
+  ownerId?: string;
+  ownerName?: string;
+  ownerUsername?: string;
+  ownerEmail?: string;
   createdAt: string;
   updatedAt: string;
   files: CodeFile[];
+  folders?: ProjectFolder[];
   tags: string[];
   isPublic?: boolean;
   likes?: number;

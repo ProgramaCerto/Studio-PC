@@ -31,50 +31,35 @@ const ACTIVE_FILE_ID_KEY = 'webcode_studio_active_file_id';
 interface ParsedRoute {
   tab: 'editor' | 'explore' | 'my-projects';
   projectId: string | null;
-  authModal: 'login' | 'register' | null;
-  isGuestLinkInvalid?: boolean;
 }
 
 const parseCurrentRoute = (): ParsedRoute => {
   try {
-    const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').trim().toLowerCase();
-    
-    if (!rawPath) {
-      return { tab: 'my-projects', projectId: null, authModal: null };
-    }
+    const rawPath = window.location.pathname.replace(/^\/+|\/+$/g, '').trim();
+    const lowerPath = rawPath.toLowerCase();
 
-    // Se a URL contiver projeto.convidado (ex: /10.projeto.convidado), é uma sessão temporária de convidado que não existe salva
-    if (rawPath.includes('projeto.convidado')) {
-      return { tab: 'my-projects', projectId: null, authModal: null, isGuestLinkInvalid: true };
-    }
+    const urlParams = new URLSearchParams(window.location.search);
+    const queryId = urlParams.get('id') || urlParams.get('p') || urlParams.get('proj');
+    if (queryId) return { tab: 'editor', projectId: queryId };
 
-    if (rawPath === 'entrar' || rawPath === 'login') {
-      return { tab: 'my-projects', projectId: null, authModal: 'login' };
-    }
-    if (rawPath === 'cadastrar' || rawPath === 'cadastro' || rawPath === 'register' || rawPath === 'registro') {
-      return { tab: 'my-projects', projectId: null, authModal: 'register' };
-    }
-    if (rawPath === 'projetos' || rawPath === 'my-projects') {
-      return { tab: 'my-projects', projectId: null, authModal: null };
-    }
-    if (rawPath === 'explorar' || rawPath === 'explore') {
-      return { tab: 'explore', projectId: null, authModal: null };
-    }
-    if (rawPath === 'editor') {
-      return { tab: 'editor', projectId: null, authModal: null };
+    if (
+      !rawPath ||
+      lowerPath === 'projetos' ||
+      lowerPath === 'my-projects' ||
+      lowerPath === 'explorar' ||
+      lowerPath === 'explore' ||
+      lowerPath === 'editor'
+    ) {
+      return { tab: 'editor', projectId: null };
     }
 
     const segments = rawPath.split('/');
     const first = segments[0];
     if (first && first !== 'index.html' && first !== 'api' && first !== 'assets' && first !== 'preview') {
-      return { tab: 'editor', projectId: decodeURIComponent(first), authModal: null };
+      return { tab: 'editor', projectId: decodeURIComponent(first) };
     }
-
-    const urlParams = new URLSearchParams(window.location.search);
-    const queryId = urlParams.get('id') || urlParams.get('p') || urlParams.get('proj');
-    if (queryId) return { tab: 'editor', projectId: queryId, authModal: null };
   } catch (e) {}
-  return { tab: 'my-projects', projectId: null, authModal: null };
+  return { tab: 'editor', projectId: null };
 };
 
 // Helper to load initial saved projects (defaults to empty array if user has no projects saved)
@@ -98,61 +83,56 @@ export default function App() {
   const initialRoute = parseCurrentRoute();
 
   // Active Tab State
-  const [activeTab, setActiveTab] = useState<'editor' | 'explore' | 'my-projects'>(initialRoute.tab);
+  // Active Tab State
+  const [activeTab, setActiveTab] = useState<'editor' | 'explore' | 'my-projects'>('editor');
   
-  // User Profile & Authentication State
+  // User Profile State (Integrated from Programa Certo / Supabase / URL params)
   const [user, setUser] = useState<UserProfile>(() => {
     try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const qName = urlParams.get('nome') || urlParams.get('name');
+      const qUser = urlParams.get('usuario') || urlParams.get('username');
+      const qUid = urlParams.get('uid') || urlParams.get('user_id');
+
       const stored = localStorage.getItem(USER_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
-        if (parsed && typeof parsed.isLoggedIn === 'boolean') {
-          return parsed;
+        if (parsed && parsed.name && parsed.id !== 'guest' && !parsed.isGuest) {
+          return {
+            ...parsed,
+            id: qUid || parsed.id,
+            name: qName || parsed.name || 'Usuário',
+            username: qUser || parsed.username || 'usuario',
+            isLoggedIn: true,
+            isGuest: false,
+          };
         }
+      }
+
+      if (qName || qUser || qUid) {
+        return {
+          id: qUid || undefined,
+          name: qName || qUser || 'Usuário',
+          username: qUser || 'usuario',
+          email: '',
+          isLoggedIn: true,
+          isGuest: false,
+        };
       }
     } catch (e) {}
     return {
-      name: 'Visitante',
+      name: 'Usuário',
+      username: 'usuario',
       email: '',
-      isLoggedIn: false,
+      isLoggedIn: true,
+      isGuest: false,
     };
   });
 
-  const isGuest = Boolean(
-    user.isLoggedIn && (user.isGuest || user.id?.startsWith('guest') || user.role === 'Visitante' || user.id === 'guest')
-  );
-  const [invalidGuestNotice, setInvalidGuestNotice] = useState<boolean>(Boolean(initialRoute.isGuestLinkInvalid));
-
-  const [authMode, setAuthMode] = useState<'login' | 'register'>(initialRoute.authModal || 'login');
-  const [isLoginModalOpen, setIsLoginModalOpen] = useState<boolean>(() => !user.isLoggedIn || Boolean(initialRoute.authModal));
-  const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
-
-
-  // Guarantee login modal stays open if user is not authenticated
-  useEffect(() => {
-    if (!user.isLoggedIn) {
-      setIsLoginModalOpen(true);
-    }
-  }, [user.isLoggedIn]);
+  const isGuest = false;
 
   // Saved Projects State
   const [savedProjects, setSavedProjects] = useState<Project[]>(loadInitialProjects);
-  const [publicDbProjects, setPublicDbProjects] = useState<Project[]>([]);
-
-  // Sync public projects from Supabase when Explore tab is opened
-  useEffect(() => {
-    if (activeTab === 'explore') {
-      fetchAllPublicProjectsFromSupabase().then((publics) => {
-        setPublicDbProjects(publics);
-      });
-    }
-  }, [activeTab]);
-
-  // Combine user saved projects and public projects from Supabase
-  const exploreProjectsList = [
-    ...savedProjects,
-    ...publicDbProjects.filter((p) => !savedProjects.some((sp) => sp.id === p.id)),
-  ];
 
   // Current Active Project - prioritized strictly by URL ID first
   const [currentProject, setCurrentProject] = useState<Project>(() => {
@@ -167,58 +147,56 @@ export default function App() {
     return projects[0] || PRESET_PROJECTS[0];
   });
 
-  // Sync User Projects from Supabase on Login/Session Restore
+  // Sync User Projects from Supabase when user.id is available
   useEffect(() => {
-    if (user.isLoggedIn && user.id && !isGuest) {
+    if (user.id) {
       fetchUserProjectsFromSupabase(user.id).then((projects) => {
-        setSavedProjects(projects);
-        const urlId = initialRoute.projectId;
-        if (urlId) {
-          const matching = projects.find((p) => p.id === urlId);
-          if (matching) {
-            setCurrentProject(matching);
-            if (matching.files[0]) setActiveFileId(matching.files[0].id);
+        if (projects.length > 0) {
+          setSavedProjects(projects);
+          const urlId = initialRoute.projectId;
+          if (urlId) {
+            const matching = projects.find((p) => p.id === urlId);
+            if (matching) {
+              setCurrentProject(matching);
+              if (matching.files[0]) setActiveFileId(matching.files[0].id);
+            }
           }
         }
       });
-    } else if (!user.isLoggedIn) {
-      setSavedProjects([]);
     }
-  }, [user.id, user.isLoggedIn, isGuest]);
+  }, [user.id]);
 
-  // If initial URL has a project ID not present locally, fetch from Supabase
+  // If initial URL has a project ID, fetch from Supabase and sync owner profile
   useEffect(() => {
     const urlId = initialRoute.projectId;
-    if (urlId && currentProject.id !== urlId) {
+    if (urlId) {
       fetchProjectByIdFromSupabase(urlId).then((remoteProj) => {
         if (remoteProj) {
           setCurrentProject(remoteProj);
           setSavedProjects((prev) => [remoteProj, ...prev.filter((p) => p.id !== remoteProj.id)]);
           setActiveTab('editor');
           if (remoteProj.files[0]) setActiveFileId(remoteProj.files[0].id);
+          if (remoteProj.ownerName || remoteProj.ownerUsername || remoteProj.ownerId) {
+            setUser((prev) => ({
+              ...prev,
+              id: remoteProj.ownerId || prev.id,
+              name: remoteProj.ownerName || prev.name,
+              username: remoteProj.ownerUsername || prev.username,
+              email: remoteProj.ownerEmail || prev.email,
+              isLoggedIn: true,
+              isGuest: false,
+            }));
+          }
         }
       });
     }
   }, []);
 
-
   // Handle browser Back / Forward (popstate)
   useEffect(() => {
     const handlePopState = async () => {
       const route = parseCurrentRoute();
-      if (route.isGuestLinkInvalid) {
-        setInvalidGuestNotice(true);
-        setActiveTab('my-projects');
-      }
-
-      if (route.authModal) {
-        setAuthMode(route.authModal);
-        setIsLoginModalOpen(true);
-      } else if (user.isLoggedIn) {
-        setIsLoginModalOpen(false);
-      }
-
-      setActiveTab(route.tab);
+      setActiveTab('editor');
 
       if (route.projectId) {
         const existing =
@@ -244,32 +222,20 @@ export default function App() {
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [savedProjects, user.isLoggedIn]);
+  }, [savedProjects]);
 
-  // Keep Browser URL in Sync with Current View State:
-  // - If in 'editor': URL shows /10.projeto.convidado for guests, or /<projectId> for logged-in users
-  // - If on 'explore': URL shows /explorar
-  // - If on 'my-projects': URL shows /projetos
-  // - If direct auth route is requested (/entrar ou /cadastrar)
+  // Keep Browser URL in Sync with Current Project ID: /<projectId>
   useEffect(() => {
     try {
-      let targetPath = '/projetos';
-
-      if (activeTab === 'editor' && currentProject && currentProject.id) {
-        targetPath = isGuest ? '/10.projeto.convidado' : `/${encodeURIComponent(currentProject.id)}`;
-      } else if (activeTab === 'explore') {
-        targetPath = '/explorar';
-      } else if (activeTab === 'my-projects') {
-        targetPath = '/projetos';
-      } else if (isLoginModalOpen) {
-        targetPath = authMode === 'register' ? '/cadastrar' : '/entrar';
-      }
+      const targetPath = currentProject?.id
+        ? `/${encodeURIComponent(currentProject.id)}`
+        : '/editor';
 
       if (window.location.pathname !== targetPath) {
         window.history.pushState(null, '', targetPath);
       }
     } catch (e) {}
-  }, [isLoginModalOpen, authMode, activeTab, currentProject?.id, isGuest]);
+  }, [currentProject?.id]);
 
 
   // Active File within current project
@@ -400,23 +366,13 @@ export default function App() {
     }));
   };
 
-  // Run Project: opens external Netlify site in a new tab with project ID & opens execution screen
+  // Run Project: opens the internal execution panel (LiveStage) without opening an external page
   const handleRunProject = (targetProject?: Project) => {
     const proj = targetProject || currentProject;
-    if (proj && proj.id) {
-      if (proj.id !== currentProject.id) {
-        setCurrentProject(proj);
-        if (proj.files.length > 0) {
-          setActiveFileId(proj.files[0].id);
-        }
-      }
-
-      const encodedId = encodeURIComponent(proj.id);
-      const executeUrl = `https://executar-projeto-pc.netlify.app/?id=${encodedId}`;
-      try {
-        window.open(executeUrl, '_blank');
-      } catch (e) {
-        console.error('Erro ao abrir janela de execução:', e);
+    if (proj && proj.id && proj.id !== currentProject.id) {
+      setCurrentProject(proj);
+      if (proj.files.length > 0) {
+        setActiveFileId(proj.files[0].id);
       }
     }
 
@@ -524,6 +480,75 @@ export default function App() {
     setCurrentProject((prev) => ({
       ...prev,
       files: prev.files.map((f) => (f.id === fileId ? { ...f, name: newName } : f)),
+    }));
+  };
+
+  // Create Folder in Active Project (maps to table schema: id, id_projeto, nome_pasta, criado_em)
+  const handleCreateFolder = (folderName: string) => {
+    const cleanName = folderName.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleanName) return;
+
+    setCurrentProject((prev) => {
+      const existingFolders = prev.folders || [];
+      if (existingFolders.some((fld) => fld.name.toLowerCase() === cleanName.toLowerCase())) {
+        return prev;
+      }
+      const newFolder = {
+        id: 'dir-' + Math.random().toString(36).substr(2, 9),
+        projectId: prev.id,
+        name: cleanName,
+        createdAt: new Date().toISOString(),
+      };
+      return {
+        ...prev,
+        folders: [...existingFolders, newFolder],
+        updatedAt: new Date().toLocaleDateString('pt-BR'),
+      };
+    });
+  };
+
+  // Delete Folder in Active Project (and files inside that folder)
+  const handleDeleteFolder = (folderName: string) => {
+    const prefix = `${folderName}/`;
+    setCurrentProject((prev) => {
+      const updatedFolders = (prev.folders || []).filter(
+        (fld) => fld.name !== folderName && !fld.name.startsWith(prefix)
+      );
+      const updatedFiles = prev.files.filter((f) => !f.name.startsWith(prefix));
+      if (updatedFiles.length > 0 && !updatedFiles.some((f) => f.id === activeFileId)) {
+        setActiveFileId(updatedFiles[0].id);
+      }
+      return {
+        ...prev,
+        folders: updatedFolders,
+        files: updatedFiles,
+        updatedAt: new Date().toLocaleDateString('pt-BR'),
+      };
+    });
+  };
+
+  // Rename Folder in Active Project (and update path prefix of files inside that folder)
+  const handleRenameFolder = (oldName: string, newName: string) => {
+    const cleanNew = newName.trim().replace(/^\/+|\/+$/g, '');
+    if (!cleanNew || cleanNew === oldName) return;
+    const oldPrefix = `${oldName}/`;
+    const newPrefix = `${cleanNew}/`;
+
+    setCurrentProject((prev) => ({
+      ...prev,
+      folders: (prev.folders || []).map((fld) =>
+        fld.name === oldName
+          ? { ...fld, name: cleanNew }
+          : fld.name.startsWith(oldPrefix)
+          ? { ...fld, name: newPrefix + fld.name.slice(oldPrefix.length) }
+          : fld
+      ),
+      files: prev.files.map((f) =>
+        f.name.startsWith(oldPrefix)
+          ? { ...f, name: newPrefix + f.name.slice(oldPrefix.length) }
+          : f
+      ),
+      updatedAt: new Date().toLocaleDateString('pt-BR'),
     }));
   };
 
@@ -1072,32 +1097,6 @@ p {
     }
   };
 
-  // User Login & Logout Handlers
-  const handleLogin = (newUser: UserProfile) => {
-    setUser(newUser);
-    try {
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(newUser));
-    } catch (e) {}
-  };
-
-  const handleLogout = async () => {
-    try {
-      await supabase.auth.signOut();
-    } catch (e) {}
-    const loggedOutUser: UserProfile = {
-      name: 'Visitante',
-      email: '',
-      isLoggedIn: false,
-    };
-    setUser(loggedOutUser);
-    setSavedProjects([]);
-    try {
-      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(loggedOutUser));
-      localStorage.removeItem(STORAGE_KEY);
-    } catch (e) {}
-    setIsLoginModalOpen(true);
-  };
-
   // Delete Project
   const handleDeleteProject = (projectId: string) => {
     setSavedProjects((prev) => prev.filter((p) => p.id !== projectId));
@@ -1114,7 +1113,7 @@ p {
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 font-sans">
       
-      {/* Navbar with prominent Executar ▶ and Publicar/Privado toggles */}
+      {/* Navbar integrated for Studio PC */}
       <Navbar
         activeTab={activeTab}
         setActiveTab={setActiveTab}
@@ -1123,19 +1122,13 @@ p {
         projectId={currentProject.id}
         isPublic={currentProject.isPublic}
         onTogglePublish={handleTogglePublishCurrentProject}
-        onRunProject={handleRunProject}
+        onRunProject={() => handleRunProject(currentProject)}
         onStopProject={handleStopProject}
         onSaveProject={handleSaveProject}
         onRemixProject={handleRemixProject}
         onExportZip={handleExportZip}
         onOpenShareModal={() => setIsShareModalOpen(true)}
         onOpenGitHubExport={() => handleOpenGitHubExport(currentProject)}
-        onOpenLoginModal={() => {
-          setAuthMode('login');
-          setIsLoginModalOpen(true);
-        }}
-        onOpenProfileModal={() => setIsProfileModalOpen(true)}
-        onLogout={handleLogout}
         onOpenProjectInfo={() => {
           setSelectedInfoProject(currentProject);
           setIsProjectInfoModalOpen(true);
@@ -1144,89 +1137,42 @@ p {
         isSavedRecently={isSavedRecently}
         onToggleMobileFiles={() => setIsMobileFileExplorerOpen(!isMobileFileExplorerOpen)}
         userName={user.name}
+        userUsername={user.username}
         userEmail={user.email}
-        isLoggedIn={user.isLoggedIn}
+        userAvatarUrl={user.avatarUrl}
         isGitHubLinked={Boolean(currentProject.githubRepo)}
-        isGuest={isGuest}
       />
 
-      {/* Main Workspace */}
-      <main className="flex-1 flex overflow-hidden relative pb-14 md:pb-0">
-        
-        {activeTab === 'editor' && (
-          <div className="flex-1 flex w-full h-full overflow-hidden">
-            
-            {/* File Explorer Tree */}
-            <FileExplorer
-              files={currentProject.files}
-              activeFileId={activeFileId}
-              onSelectFile={setActiveFileId}
-              onCreateFile={handleCreateFile}
-              onDeleteFile={handleDeleteFile}
-              onRenameFile={handleRenameFile}
-              onOpenAssetLibrary={() => setIsAssetLibraryOpen(true)}
-              onDownloadSingleFile={handleDownloadSingleFile}
-              isMobileOpen={isMobileFileExplorerOpen}
-              onCloseMobile={() => setIsMobileFileExplorerOpen(false)}
-            />
-
-            {/* Code Editor Full Canvas */}
-            <CodeEditor
-              files={currentProject.files}
-              activeFileId={activeFileId}
-              onSelectFile={setActiveFileId}
-              onCodeChange={handleCodeChange}
-              onToggleMobileFiles={() => setIsMobileFileExplorerOpen(!isMobileFileExplorerOpen)}
-            />
-          </div>
-        )}
-
-        {activeTab === 'explore' && (
-          <ExploreGallery
-            projects={exploreProjectsList}
-            onSelectProjectToEdit={(p) => {
-              setCurrentProject(p);
-              if (p.files[0]) setActiveFileId(p.files[0].id);
-              setActiveTab('editor');
-            }}
-            onExecuteProject={(p) => {
-              handleRunProject(p);
-            }}
-            onCloneProject={(p) => {
-              handleStartCloneProject(p);
-            }}
-            onOpenProjectInfo={(p) => {
-              setSelectedInfoProject(p);
-              setIsProjectInfoModalOpen(true);
-            }}
-            onCreateNewBlankProject={handleStartCreateProject}
+      {/* Main Workspace (Exclusively Integrated Code Editor) */}
+      <main className="flex-1 flex overflow-hidden relative">
+        <div className="flex-1 flex w-full h-full overflow-hidden">
+          {/* File & Folder Explorer Tree */}
+          <FileExplorer
+            files={currentProject.files}
+            folders={currentProject.folders || []}
+            activeFileId={activeFileId}
+            onSelectFile={setActiveFileId}
+            onCreateFile={handleCreateFile}
+            onDeleteFile={handleDeleteFile}
+            onRenameFile={handleRenameFile}
+            onCreateFolder={handleCreateFolder}
+            onDeleteFolder={handleDeleteFolder}
+            onRenameFolder={handleRenameFolder}
+            onOpenAssetLibrary={() => setIsAssetLibraryOpen(true)}
+            onDownloadSingleFile={handleDownloadSingleFile}
+            isMobileOpen={isMobileFileExplorerOpen}
+            onCloseMobile={() => setIsMobileFileExplorerOpen(false)}
           />
-        )}
 
-        {activeTab === 'my-projects' && (
-          <MyProjectsView
-            savedProjects={savedProjects}
-            onOpenProject={(p) => {
-              setCurrentProject(p);
-              if (p.files[0]) setActiveFileId(p.files[0].id);
-              setActiveTab('editor');
-            }}
-            onExecuteProject={(p) => {
-              handleRunProject(p);
-            }}
-            onTogglePublishProject={handleTogglePublishAnyProject}
-            onCreateNewProject={handleStartCreateProject}
-            onDeleteProject={handleDeleteProject}
-            onDuplicateProject={handleDuplicateProject}
-            onExportProjectJson={handleExportProjectJson}
-            onOpenGitHubExport={(p) => handleOpenGitHubExport(p)}
-            onOpenProjectInfo={(p) => {
-              setSelectedInfoProject(p);
-              setIsProjectInfoModalOpen(true);
-            }}
+          {/* Code Editor Full Canvas */}
+          <CodeEditor
+            files={currentProject.files}
+            activeFileId={activeFileId}
+            onSelectFile={setActiveFileId}
+            onCodeChange={handleCodeChange}
+            onToggleMobileFiles={() => setIsMobileFileExplorerOpen(!isMobileFileExplorerOpen)}
           />
-        )}
-
+        </div>
       </main>
 
       {/* Execution Screen Modal (Triggered by Executar ▶ button) */}
@@ -1273,44 +1219,6 @@ p {
         onUpdateProjectGitHub={handleUpdateProjectGitHub}
       />
 
-      {/* Login / Authentication Modal */}
-      <LoginModal
-        isOpen={isLoginModalOpen}
-        onClose={() => {
-          if (user.isLoggedIn) {
-            setIsLoginModalOpen(false);
-          }
-        }}
-        currentUser={user}
-        onLogin={(newUser) => {
-          handleLogin(newUser);
-          setIsLoginModalOpen(false);
-        }}
-        onLogout={handleLogout}
-        initialMode={authMode}
-        onModeChange={(mode) => setAuthMode(mode)}
-      />
-
-      {/* User Profile & Account Deletion Modal */}
-      {user.isLoggedIn && (
-        <ProfileModal
-          isOpen={isProfileModalOpen}
-          onClose={() => setIsProfileModalOpen(false)}
-          currentUser={user}
-          savedProjectsCount={savedProjects.length}
-          onAccountDeleted={() => {
-            handleLogout();
-            setSavedProjects([]);
-            try {
-              localStorage.removeItem(STORAGE_KEY);
-            } catch (e) {}
-            setIsProfileModalOpen(false);
-            setAuthMode('login');
-            setIsLoginModalOpen(true);
-          }}
-        />
-      )}
-
       {/* Create Project Modal */}
       <CreateProjectModal
         isOpen={isCreateProjectModalOpen}
@@ -1318,7 +1226,7 @@ p {
         onCreate={handleConfirmCreateProject}
       />
 
-      {/* Project Info & Edit Modal */}
+      {/* Project Info Modal */}
       <ProjectInfoModal
         isOpen={isProjectInfoModalOpen}
         project={selectedInfoProject}
@@ -1326,7 +1234,6 @@ p {
           setIsProjectInfoModalOpen(false);
           setSelectedInfoProject(null);
         }}
-        onSave={handleSaveProjectInfo}
       />
 
       {/* Clone Project Modal */}
@@ -1339,49 +1246,6 @@ p {
         }}
         onConfirmClone={handleConfirmCloneProject}
       />
-
-      {/* Modal de Alerta para Link de Convidado Inválido */}
-      {invalidGuestNotice && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in">
-          <div className="bg-slate-900 border border-slate-800 rounded-3xl max-w-sm w-full p-6 text-slate-100 shadow-2xl text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto border border-amber-500/30">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-            <div className="space-y-1.5">
-              <h3 className="text-base font-extrabold text-slate-100">
-                Link de Convidado Temporário
-              </h3>
-              <p className="text-xs text-slate-300 leading-relaxed font-medium">
-                Os links do tipo <span className="font-mono text-amber-300 bg-slate-950 px-1.5 py-0.5 rounded border border-slate-800">projeto.convidado</span> pertencem a sessões locais de visitantes e <strong>não ficam salvos na nuvem</strong>.
-              </p>
-              <p className="text-[11px] text-slate-400">
-                Para ter projetos salvos permanentemente e poder compartilhá-los com outras pessoas, acesse ou crie sua conta!
-              </p>
-            </div>
-            <div className="space-y-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setInvalidGuestNotice(false);
-                  setAuthMode('login');
-                  setIsLoginModalOpen(true);
-                }}
-                className="w-full bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs py-2.5 rounded-xl transition-all shadow-md shadow-sky-500/20"
-              >
-                Fazer Login ou Criar Conta
-              </button>
-              <button
-                type="button"
-                onClick={() => setInvalidGuestNotice(false)}
-                className="w-full bg-slate-950 hover:bg-slate-800 text-slate-300 font-bold text-xs py-2.5 rounded-xl border border-slate-800 transition-all"
-              >
-                Entendi, continuar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   );
 }

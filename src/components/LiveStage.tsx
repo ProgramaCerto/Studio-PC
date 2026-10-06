@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Maximize2, Minimize2, Terminal, RefreshCw, Smartphone, Monitor, Trash2, X, Play, ExternalLink, Copy, Check, Hash } from 'lucide-react';
-import { CodeFile, ConsoleLog } from '../types';
+import { Maximize2, Minimize2, RefreshCw, Smartphone, Monitor, X, Play } from 'lucide-react';
+import { CodeFile } from '../types';
 
 interface LiveStageProps {
   files: CodeFile[];
@@ -14,7 +14,6 @@ interface LiveStageProps {
 
 export const LiveStage: React.FC<LiveStageProps> = ({
   files,
-  projectId,
   isRunning,
   onRun,
   onStop,
@@ -23,8 +22,6 @@ export const LiveStage: React.FC<LiveStageProps> = ({
 }) => {
   const [viewportMode, setViewportMode] = useState<'desktop' | 'mobile'>('desktop');
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [consoleLogs, setConsoleLogs] = useState<ConsoleLog[]>([]);
-  const [isConsoleOpen, setIsConsoleOpen] = useState(false);
   const [iframeSrc, setIframeSrc] = useState<string>('');
 
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -79,32 +76,6 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       }
     });
 
-    // Console Interceptor
-    const consoleInterceptor = `
-<script>
-(function() {
-  function sendLog(type, args) {
-    try {
-      const msg = Array.from(args).map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ');
-      window.parent.postMessage({ type: 'WEBCODE_CONSOLE_LOG', logLevel: type, message: msg }, '*');
-    } catch(e){}
-  }
-  const origLog = console.log;
-  const origWarn = console.warn;
-  const origError = console.error;
-  
-  console.log = function() { origLog.apply(console, arguments); sendLog('log', arguments); };
-  console.warn = function() { origWarn.apply(console, arguments); sendLog('warn', arguments); };
-  console.error = function() { origError.apply(console, arguments); sendLog('error', arguments); };
-  
-  window.onerror = function(msg, url, line, col, error) {
-    sendLog('error', ['Erro na linha ' + line + ': ' + msg]);
-    return false;
-  };
-})();
-</script>
-`;
-
     // Inject JS scripts
     files.forEach((f) => {
       if (f.name.endsWith('.js') || f.name.endsWith('.ts') || f.name.endsWith('.jsx') || f.name.endsWith('.tsx')) {
@@ -123,12 +94,6 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       }
     });
 
-    if (compiledHtml.includes('</head>')) {
-      compiledHtml = compiledHtml.replace('</head>', `${consoleInterceptor}\n</head>`);
-    } else {
-      compiledHtml = consoleInterceptor + compiledHtml;
-    }
-
     const blob = new Blob([compiledHtml], { type: 'text/html' });
     const blobUrl = URL.createObjectURL(blob);
     setIframeSrc(blobUrl);
@@ -139,25 +104,6 @@ export const LiveStage: React.FC<LiveStageProps> = ({
       compileProject();
     }
   }, [files, isRunning]);
-
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (event.data && event.data.type === 'WEBCODE_CONSOLE_LOG') {
-        const newLog: ConsoleLog = {
-          id: Math.random().toString(),
-          type: event.data.logLevel,
-          message: event.data.message,
-          timestamp: new Date().toLocaleTimeString(),
-        };
-        setConsoleLogs((prev) => [...prev.slice(-49), newLog]);
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, []);
-
-  const handleClearLogs = () => setConsoleLogs([]);
 
   const toggleFullscreen = () => {
     if (!stageContainerRef.current) return;
@@ -194,10 +140,11 @@ export const LiveStage: React.FC<LiveStageProps> = ({
 
           <button
             onClick={compileProject}
-            title="Recarregar"
-            className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-slate-100 transition-colors shrink-0 active:scale-95"
+            title="Atualizar Execução"
+            className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-slate-100 transition-colors shrink-0 active:scale-95 flex items-center gap-1.5 text-xs font-semibold"
           >
             <RefreshCw className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Atualizar</span>
           </button>
         </div>
 
@@ -208,7 +155,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             className={`px-2 sm:px-3 py-1 rounded-md transition-all text-[11px] sm:text-xs ${
               viewportMode === 'desktop' ? 'bg-sky-500 text-white font-bold shadow-sm' : 'text-slate-400 hover:text-slate-200'
             }`}
-            title="Modo Desktop"
+            title="Modo Computador (Desktop)"
           >
             <Monitor className="w-3.5 h-3.5 inline sm:mr-1" />
             <span className="hidden sm:inline">Desktop</span>
@@ -218,48 +165,15 @@ export const LiveStage: React.FC<LiveStageProps> = ({
             className={`px-2 sm:px-3 py-1 rounded-md transition-all text-[11px] sm:text-xs ${
               viewportMode === 'mobile' ? 'bg-sky-500 text-white font-bold shadow-sm' : 'text-slate-400 hover:text-slate-200'
             }`}
-            title="Modo Mobile"
+            title="Modo Celular (Mobile)"
           >
             <Smartphone className="w-3.5 h-3.5 inline sm:mr-1" />
             <span className="hidden sm:inline">Mobile</span>
           </button>
         </div>
 
-        {/* Right: Console, External Link, Fullscreen & Primary Prominent Close Button */}
+        {/* Right: Fullscreen & Primary Prominent Close Button */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          {projectId && (
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => {
-                  const encodedId = encodeURIComponent(projectId);
-                  const url = `https://executar-projeto-pc.netlify.app/?id=${encodedId}`;
-                  window.open(url, '_blank');
-                }}
-                className="px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 transition-colors"
-                title="Abrir página de execução"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Abrir em outra página</span>
-              </button>
-            </div>
-          )}
-
-          <button
-            onClick={() => setIsConsoleOpen(!isConsoleOpen)}
-            className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold flex items-center gap-1 sm:gap-1.5 transition-colors border ${
-              isConsoleOpen ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-slate-800 text-slate-300 border-slate-700'
-            }`}
-            title="Console de Erros"
-          >
-            <Terminal className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Console</span>
-            {consoleLogs.length > 0 && (
-              <span className="bg-amber-500 text-slate-950 text-[10px] font-bold px-1.5 py-0.2 rounded-full">
-                {consoleLogs.length}
-              </span>
-            )}
-          </button>
-
           <button
             onClick={toggleFullscreen}
             title="Tela Cheia"
@@ -275,7 +189,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
                 onCloseModal();
               }}
               className="p-1.5 sm:p-2 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white rounded-xl shadow-lg transition-all active:scale-95 flex items-center justify-center border border-rose-400/40 shrink-0"
-              title="Fechar (X)"
+              title="Fechar Execução (X)"
             >
               <X className="w-5 h-5 stroke-[2.5]" />
             </button>
@@ -327,7 +241,7 @@ export const LiveStage: React.FC<LiveStageProps> = ({
                 <iframe
                   ref={iframeRef}
                   src={iframeSrc}
-                  title="WebCode Studio Live Preview"
+                  title="Studio PC Live Preview"
                   className="w-full h-full border-none bg-white"
                   sandbox="allow-scripts allow-modals allow-same-origin allow-forms"
                 />
@@ -336,9 +250,9 @@ export const LiveStage: React.FC<LiveStageProps> = ({
                   <div className="w-16 h-16 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center mb-4 text-sky-400 shadow-inner">
                     <Play className="w-8 h-8 fill-current ml-1" />
                   </div>
-                  <h3 className="text-slate-100 font-extrabold text-lg mb-1">Tela de Execução</h3>
+                  <h3 className="text-slate-100 font-extrabold text-lg mb-1">Painel de Execução</h3>
                   <p className="text-xs text-slate-400 max-w-sm mb-6">
-                    Pressione o botão <strong className="text-emerald-400">Executar ▶</strong> para compilar o código e visualizar o resultado.
+                    Pressione o botão <strong className="text-emerald-400">Executar ▶</strong> para compilar o código e visualizar o resultado em tempo real.
                   </p>
                   <button
                     onClick={onRun}
@@ -353,48 +267,6 @@ export const LiveStage: React.FC<LiveStageProps> = ({
           );
         })()}
       </div>
-
-      {/* Console Drawer */}
-      {isConsoleOpen && (
-        <div className="bg-slate-900 border-t border-slate-800 h-40 flex flex-col">
-          <div className="bg-slate-950 px-4 py-1.5 flex items-center justify-between border-b border-slate-800 text-xs">
-            <span className="font-bold text-slate-300 flex items-center gap-2">
-              <Terminal className="w-3.5 h-3.5 text-amber-400" />
-              <span>Console do Navegador</span>
-            </span>
-            <button
-              onClick={handleClearLogs}
-              className="text-slate-400 hover:text-rose-400 text-xs flex items-center gap-1"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Limpar</span>
-            </button>
-          </div>
-          <div className="flex-1 overflow-y-auto p-3 font-mono text-xs space-y-1 bg-slate-950/80 text-slate-200">
-            {consoleLogs.length === 0 ? (
-              <div className="text-slate-600 italic text-[11px]">Nenhum evento registrado.</div>
-            ) : (
-              consoleLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className={`flex items-start justify-between gap-2 p-1.5 rounded border-l-2 ${
-                    log.type === 'error'
-                      ? 'bg-rose-950/40 border-rose-500 text-rose-200'
-                      : log.type === 'warn'
-                      ? 'bg-amber-950/40 border-amber-500 text-amber-200'
-                      : 'bg-slate-900 border-sky-500 text-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-slate-500 text-[10px]">{log.timestamp}</span>
-                    <span>{log.message}</span>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 
@@ -410,3 +282,4 @@ export const LiveStage: React.FC<LiveStageProps> = ({
 
   return stageContent;
 };
+
